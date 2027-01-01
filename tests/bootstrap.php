@@ -131,9 +131,34 @@ if (!function_exists('get_terms')) {
   }
 }
 
+function doing_action($hook): bool
+{
+  return $hook === 'wp_ajax_query-attachments' && \CloakWP\MediaTaxonomies\Tests\WpStubs::$mediaQuery;
+}
+function has_filter($hook): bool { return !empty($GLOBALS['wp_filter'][$hook]->callbacks); }
+function get_current_blog_id(): int { return \CloakWP\MediaTaxonomies\Tests\WpStubs::$blogId; }
+function get_current_user_id(): int { return 1; }
+function get_locale(): string { return 'en_US'; }
+function wp_cache_get_last_changed($group): string { return \CloakWP\MediaTaxonomies\Tests\WpStubs::$termVersion; }
+function wp_dropdown_categories($args): string
+{
+  ++\CloakWP\MediaTaxonomies\Tests\WpStubs::$dropdowns;
+  $html = '<select>' . $args['taxonomy'] . '</select>';
+  echo $html;
+  return $html;
+}
+
+if (!function_exists('get_object_term_cache')) {
+  function get_object_term_cache($id, $taxonomy)
+  {
+    return \CloakWP\MediaTaxonomies\Tests\WpStubs::$termCache[$id][$taxonomy] ?? false;
+  }
+}
+
 if (!function_exists('wp_get_object_terms')) {
   function wp_get_object_terms($object_id, $taxonomy, $args = [])
   {
+    ++\CloakWP\MediaTaxonomies\Tests\WpStubs::$termQueries;
     $terms = \CloakWP\MediaTaxonomies\Tests\WpStubs::$objectTerms[(int) $object_id] ?? [];
     if (($args['fields'] ?? '') === 'ids') {
       return array_map(static fn($term) => (int) $term->term_id, $terms);
@@ -145,6 +170,7 @@ if (!function_exists('wp_get_object_terms')) {
 if (!function_exists('wp_terms_checklist')) {
   function wp_terms_checklist($object_id, $args = []): void
   {
+    \CloakWP\MediaTaxonomies\Tests\WpStubs::$selectedTerms[$object_id][$args['taxonomy']] = $args['selected_cats'];
     echo \CloakWP\MediaTaxonomies\Tests\WpStubs::$checklistHtml;
   }
 }

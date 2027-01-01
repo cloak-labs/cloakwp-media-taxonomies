@@ -15,6 +15,9 @@ use WP_Post;
  */
 final class AttachmentDetails
 {
+  /** @var array<string, string> Parent selectors for the current media request. */
+  private array $parentSelectors = [];
+
   /**
    * @param array<string, TermAssigner> $termAssigners
    */
@@ -50,11 +53,13 @@ final class AttachmentDetails
 
       unset($fields[$taxonomy->slug]);
 
-      $termIds = wp_get_object_terms($post->ID, $taxonomy->slug, ['fields' => 'ids']);
-      if (is_wp_error($termIds)) {
-        $termIds = [];
-      }
-      $termIds = array_values(array_map('intval', $termIds));
+      // The media query primes relationships for the whole page. An empty
+      // array is a cache hit too. A standalone attachment may still be cold.
+      $terms = empty($wpTax->args) && self::standardTermQueries($taxonomy->slug)
+        ? get_object_term_cache($post->ID, $taxonomy->slug) : false;
+      $termIds = is_array($terms)
+        ? array_column($terms, 'term_id')
+        : wp_get_object_terms($post->ID, $taxonomy->slug, ['fields' => 'ids']);
 
       ob_start();
       printf(
@@ -68,7 +73,7 @@ final class AttachmentDetails
       wp_terms_checklist($post->ID, [
         'taxonomy' => $taxonomy->slug,
         'checked_ontop' => false,
-        'selected_cats' => $termIds,
+        'selected_cats' => is_wp_error($termIds) ? [] : array_values(array_map('intval', $termIds)),
         'walker' => class_exists(\Walker_Category_Checklist::class) ? new ChecklistWalker() : null,
       ]);
       echo '</ul>';
@@ -127,6 +132,62 @@ final class AttachmentDetails
     return $attachment;
   }
 
+  private static function standardTermQueries(string $slug): bool
+  {
+    // Extensions can filter IDs differently from the primed term objects.
+    // Core's two post-format callbacks only affect the post_format taxonomy.
+    foreach (['all', 'wp_get_object_terms_args', 'get_object_terms', 'get_terms_args',
+      'pre_get_terms', 'terms_clauses', 'terms_pre_query', 'get_term', "get_$slug"] as $hook) {
+      if (has_filter($hook)) {
+        return false;
+      }
+    }
+    return self::onlyCoreFilter('get_terms', '_post_format_get_terms')
+      && self::onlyCoreFilter('wp_get_object_terms', '_post_format_wp_get_object_terms');
+  }
+
+  private static function onlyCoreFilter(string $hook, string $core): bool
+  {
+    foreach ($GLOBALS['wp_filter'][$hook]->callbacks ?? [] as $callbacks) {
+      foreach ($callbacks as $entry) {
+        if ($entry['function'] !== $core) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private function renderParentSelector(string $slug): void
+  {
+    // The unselected parent menu is shared. Keep each attachment's checked
+    // terms, control IDs, permission checks and custom rendering independent.
+    $key = null;
+    if (doing_action('wp_ajax_query-attachments') && self::standardTermQueries($slug)
+      && !has_filter('wp_dropdown_cats') && self::onlyCoreFilter('list_cats', 'wptexturize')) {
+      $key = implode(':', [get_current_blog_id(), get_current_user_id(), get_locale(),
+        $slug, (int) has_filter('list_cats'), wp_cache_get_last_changed('terms')]);
+      if (isset($this->parentSelectors[$key])) {
+        echo $this->parentSelectors[$key];
+        return;
+      }
+    }
+    $html = wp_dropdown_categories([
+      'taxonomy' => $slug,
+      'name' => '',
+      'id' => '',
+      'class' => 'media-categories-new-parent',
+      'hierarchical' => true,
+      'show_option_none' => '— None —',
+      'option_none_value' => '0',
+      'hide_empty' => false,
+      'echo' => true,
+    ]);
+    if ($key !== null && is_string($html)) {
+      $this->parentSelectors[$key] = $html;
+    }
+  }
+
   private function renderAddNewForm(TaxonomyConfig $taxonomy, object $wpTax): void
   {
     $singular = $wpTax->labels->singular_name ?? $taxonomy->singularLabel;
@@ -151,19 +212,7 @@ final class AttachmentDetails
         <?php if ($taxonomy->hierarchical) : ?>
           <label class="media-categories-add-label">
             <span><?php echo esc_html__('Parent', 'media-taxonomies'); ?></span>
-            <?php
-            wp_dropdown_categories([
-              'taxonomy' => $taxonomy->slug,
-              'name' => '',
-              'id' => '',
-              'class' => 'media-categories-new-parent',
-              'hierarchical' => true,
-              'show_option_none' => '— None —',
-              'option_none_value' => '0',
-              'hide_empty' => false,
-              'echo' => true,
-            ]);
-            ?>
+            <?php $this->renderParentSelector($taxonomy->slug); ?>
           </label>
         <?php endif; ?>
         <button type="button" class="button media-categories-add-submit">
