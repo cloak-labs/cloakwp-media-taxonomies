@@ -20,14 +20,17 @@ final class ChecklistWalker extends Walker_Category_Checklist
    */
   public function start_el(&$output, $data_object, $depth = 0, $args = [], $current_object_id = 0): void
   {
-    parent::start_el($output, $data_object, $depth, $args, $current_object_id);
+    // Search just this checkbox. The walker appends every row to the same buffer.
+    $row = '';
+    parent::start_el($row, $data_object, $depth, $args, $current_object_id);
 
     $slug = esc_attr((string) ($data_object->slug ?? ''));
     if ($slug === '') {
+      $output .= $row;
       return;
     }
 
     $needle = 'value="' . (int) $data_object->term_id . '"';
-    $output = str_replace($needle, $needle . ' data-slug="' . $slug . '"', $output);
+    $output .= str_replace($needle, $needle . ' data-slug="' . $slug . '"', $row);
   }
 }

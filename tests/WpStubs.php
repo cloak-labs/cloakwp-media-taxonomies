@@ -26,6 +26,13 @@ final class WpStubs
 
   /** @var array<int, list<object>> */
   public static array $objectTerms = [];
+  public static array $termCache = [];
+  public static int $termQueries = 0;
+  public static array $selectedTerms = [];
+  public static bool $mediaQuery = false;
+  public static int $dropdowns = 0;
+  public static int $blogId = 1;
+  public static string $termVersion = 'a';
 
   public static string $checklistHtml = '';
 
@@ -49,6 +56,13 @@ final class WpStubs
     self::$removeCalls = [];
     self::$taxonomies = [];
     self::$objectTerms = [];
+    self::$termCache = [];
+    self::$termQueries = 0;
+    self::$selectedTerms = [];
+    self::$mediaQuery = false;
+    self::$dropdowns = 0;
+    self::$blogId = 1;
+    self::$termVersion = 'a';
     self::$checklistHtml = '';
     self::$insertedTermNames = [];
     self::$existingSlugs = [];

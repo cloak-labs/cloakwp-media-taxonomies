@@ -67,6 +67,66 @@ final class AttachmentDetailsCompatTest extends TestCase
     $this->assertTrue($fields['category_media']['show_in_modal']);
   }
 
+  public function testChecklistUsesPrimedRelationshipsIncludingEmptyResults(): void
+  {
+    WpStubs::$termCache[585]['category_media'] = [(object) ['term_id' => '5']];
+    $this->details->fieldsToEdit([], new WP_Post(585));
+    $this->assertSame([5], WpStubs::$selectedTerms[585]['category_media']);
+
+    WpStubs::$termCache[585]['category_media'] = [];
+    $this->details->fieldsToEdit([], new WP_Post(585));
+    $this->assertSame([], WpStubs::$selectedTerms[585]['category_media']);
+    $this->assertSame(0, WpStubs::$termQueries);
+  }
+
+  public function testColdChecklistStillQueriesTheAttachment(): void
+  {
+    $this->details->fieldsToEdit([], new WP_Post(585));
+    $this->assertSame([5], WpStubs::$selectedTerms[585]['category_media']);
+    $this->assertSame(1, WpStubs::$termQueries);
+  }
+
+  public function testParentDropdownIsSharedOnlyWithinTheSameMediaQuerySiteAndTermVersion(): void
+  {
+    WpStubs::$caps['manage_media_categories'] = true;
+    WpStubs::$caps['edit_post:586'] = true;
+    WpStubs::$mediaQuery = true;
+    $first = $this->details->fieldsToEdit([], new WP_Post(585));
+    $next = $this->details->fieldsToEdit([], new WP_Post(586));
+    self::assertSame(1, WpStubs::$dropdowns);
+    self::assertStringContainsString('<select>category_media</select>', $first['category_media']['html']);
+    self::assertStringContainsString('<select>category_media</select>', $next['category_media']['html']);
+    self::assertSame([5], WpStubs::$selectedTerms[585]['category_media']);
+    self::assertSame([], WpStubs::$selectedTerms[586]['category_media']);
+
+    WpStubs::$blogId = 2;
+    $this->details->fieldsToEdit([], new WP_Post(586));
+    WpStubs::$termVersion = 'b';
+    $this->details->fieldsToEdit([], new WP_Post(586));
+    WpStubs::$mediaQuery = false;
+    $this->details->fieldsToEdit([], new WP_Post(586));
+    self::assertSame(4, WpStubs::$dropdowns);
+  }
+
+  public function testCustomTermFiltersKeepPerAttachmentQueriesAndRendering(): void
+  {
+    WpStubs::$caps['manage_media_categories'] = true;
+    WpStubs::$mediaQuery = true;
+    WpStubs::$termCache[585]['category_media'] = [];
+    $GLOBALS['wp_filter']['wp_get_object_terms'] = (object) ['callbacks' => [
+      10 => [['function' => '_post_format_wp_get_object_terms'], ['function' => 'custom_terms']],
+    ]];
+    try {
+      $this->details->fieldsToEdit([], new WP_Post(585));
+      $this->details->fieldsToEdit([], new WP_Post(585));
+      self::assertSame(2, WpStubs::$dropdowns);
+      self::assertSame(2, WpStubs::$termQueries);
+      self::assertSame([5], WpStubs::$selectedTerms[585]['category_media']);
+    } finally {
+      unset($GLOBALS['wp_filter']['wp_get_object_terms']);
+    }
+  }
+
   public function testFieldsToSaveIgnoresTaxonomySlugStrings(): void
   {
     $this->details->fieldsToSave(
